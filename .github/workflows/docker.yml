@@ -1,0 +1,90 @@
+name: docker
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+  schedule:
+    # Weekly, Mondays 06:00 UTC, so the base image and JMeter bits stay fresh
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHCR_IMAGE: ghcr.io/lazzurs/jmeter
+  DOCKERHUB_IMAGE: docker.io/lazzurs/jmeter
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Newest release of the current 5.6.x line -> also gets `latest`
+          - jmeter_version: '5.6.3'
+            major_minor: '5.6'
+            major: '5'
+            is_latest: true
+          # Latest release of the previous 5.5 line, still relevant for users not yet on 5.6
+          - jmeter_version: '5.5'
+            major_minor: '5.5'
+            major: '5'
+            is_latest: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Docker metadata (tags + labels)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+            ${{ env.DOCKERHUB_IMAGE }}
+          tags: |
+            type=raw,value=${{ matrix.jmeter_version }}
+            type=raw,value=${{ matrix.major_minor }}
+            type=raw,value=${{ matrix.major }}
+            type=raw,value=latest,enable=${{ matrix.is_latest }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-args: |
+            JMETER_VERSION=${{ matrix.jmeter_version }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
