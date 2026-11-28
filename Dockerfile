@@ -4,7 +4,7 @@
 #
 #   docker build --build-arg JMETER_VERSION=5.6.3 -t lazzurs/jmeter:5.6.3 .
 #
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 
 ARG JMETER_VERSION=5.6.3
 
